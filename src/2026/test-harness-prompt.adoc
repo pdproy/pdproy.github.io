@@ -46,6 +46,10 @@ Generated output is data produced by the program under test during a test run.
 Write the harness as an executable Bash script named `run-tests.sh`. Typically,
 it is run as `./run-tests.sh` from the tool's directory.
 
+Keep a new harness standalone. Add it to `make check` or another automatic
+build or test hook only when explicitly requested; an integration harness can
+require installed components, services and substantial setup time.
+
 === Output Format
 
 `run-tests.sh` should report test results in the format shown by this
@@ -62,10 +66,16 @@ run_test() {
     start_ms=$(date +%s%3N)
 
     if "$test_name"; then
+        err=0
+    else
+        err=1
+    fi
+
+    # If case cleanup is needed, run it here and set err=1 on failure.
+    if (( err == 0 )); then
         ok="[PASS]"
     else
         ok="[FAIL]"
-        err=1
     fi
 
     end_ms=$(date +%s%3N)
@@ -80,7 +90,10 @@ run_test() {
 
 === Directory Layout
 
-Place `run-tests.sh` beside the program or command being tested. Example:
+Prefer placing `run-tests.sh` beside a standalone program being tested.
+Use the repository's established test directory when the harness tests
+multiple components or when placing it beside the program would include
+test files in the product package. Example:
 
 [source,text]
 ----
@@ -88,8 +101,11 @@ cmd/<tool>/
   run-tests.sh
   <tool>
   test/
+    config/
+      tool.json
     cases/
       tc01/
+        prepare_input.py
         input/
           metadata.json
           data/
@@ -115,6 +131,13 @@ cmd/<tool>/
   Avoid storing generated timestamps, random IDs, or machine-specific paths in
   golden output unless the test is specifically about those values.
 
+=== Configuration
+
+Keep minimal original configuration files under `test/config`. Write runtime
+copies with case-specific paths under `test/output/tcNN`; do not modify the
+originals or installed configuration. Preserve defaults intentionally when
+those defaults are part of the test.
+
 === Git Hygiene
 
 Commit fixtures, golden output and `run-tests.sh`. Do not commit generated
@@ -134,6 +157,16 @@ output; add the generated output directory to `.gitignore`.
   computed test names.
 - Use ASCII in fixtures and scripts unless the test specifically needs
   non-ASCII input.
+- Keep substantial Python preparation and verification code in named `.py`
+  files rather than shell here-documents. Put case-specific scripts directly
+  under `test/cases/tcNN`, beside `input` and `expected`. Move shared scripts
+  to the harness directory when multiple cases need them. Small import checks
+  may remain inline. Invoke Python scripts with an explicit interpreter and
+  clear arguments; standalone scripts do not require `__init__.py`.
+- Do not rely on `set -e` to propagate failures inside test functions invoked
+  by `if` or `||`. Bash suppresses its normal errexit behavior in that context.
+  Check each prerequisite command explicitly, for example with `|| return 1`,
+  so a later successful comparison cannot hide an earlier failure.
 
 === Test Selection
 
@@ -216,9 +249,14 @@ die() {
 
 Do not end single-sentence log or status messages with a full stop.
 
-Add `check_dependencies_installed()` and check only dependencies that the
-harness actually needs. For a Python command-line tool, this usually includes
-`$PYTHON` and the program under test.
+Use `require_<condition>` for functions that enforce a precondition and
+exit with a diagnostic when it is not met. Examples include
+`require_dependencies_installed`, `require_exclusive_run`, and
+`require_no_previous_postgres`. Use action names such as `start_postgres`
+for resource creation.
+
+Add `require_dependencies_installed()` and check only dependencies that the
+harness actually needs.
 
 For file comparisons, use `diff -u` for single text files:
 
@@ -234,6 +272,61 @@ compare_output_file() {
 
 For directory comparisons, use `diff -q -r` only when exact recursive
 comparison is the desired contract.
+
+=== Database Lifecycle and Isolation
+
+==== Server startup
+
+Start one database server per harness run and use it for all enabled cases.
+Give it a dedicated server data directory under `test/output`, a test user
+and an explicit port. Direct the program under test and verification queries
+to this server; do not use unrelated databases or credentials.
+
+Install exit and interruption traps before starting the server. Wait for the
+server to accept connections before creating databases or applying schema
+changes. A startup failure must stop the run and identify the relevant log.
+
+==== Schema preparation and case databases
+
+When cases use the same schema, create a template database and prepare its
+schema once per run. For PostgreSQL, clone that template to create a fresh
+database for each case. Do not start another server or repeat schema
+preparation for every case unless that behavior is itself under test.
+
+Give each case database a name derived from its case ID, such as
+`harness_test_tc01`. Populate it with that case's predefined data. Pass the
+same database name to the program under test and every verification query.
+A case must not read or modify another case's database, or modify the template.
+If database creation or fixture loading fails, fail the case before executing
+the program under test.
+
+Keep the same case database for successive steps within a case, including
+retries. Start the next case with its own fresh database. This allows cases
+to run independently without inheriting rows from earlier cases.
+
+==== Files and inspection
+
+Keep generated case configuration, inputs, query results, database exports
+and logs under `test/output/tcNN`. The shared server data directory, startup
+and shutdown logs, and schema preparation log may live directly under
+`test/output`. Multiple databases can share one server data directory;
+separate case databases do not require separate servers or server data
+directories.
+
+Retain each case database after the case finishes, including on failure.
+Stopping the server must leave its data files available for inspection.
+Document the server data directory, port, database names and test user in the
+README, along with commands to restart the existing server, inspect the
+databases and stop the server again. Inspection must not require database
+initialization. The next harness run may replace the previous output and
+database files after confirming that the previous server has stopped.
+
+==== Server shutdown and reporting
+
+Stop the server started by the harness on normal completion, test failure
+and handled interruption. Keep startup and shutdown logs for diagnosis.
+Report a shutdown failure and return a non-zero exit status; do not hide an
+earlier test failure.
 
 === Cleanup
 
@@ -289,12 +382,12 @@ test_example_case() {
     local output_root="${OUTPUT_DIR}/${tc_id}"
     local actual_report="${output_root}/report.txt"
 
-    mkdir -p "$output_root"
+    mkdir -p "$output_root" || return 1
 
     "${PROG_UNDER_TEST[@]}"                      \
         --metadata "$metadata_path"              \
         --input    "$input_dir"                  \
-        --output   "$actual_report"
+        --output   "$actual_report" || return 1
 
     compare_output_file "$golden_report" "$actual_report"
 }
@@ -325,7 +418,10 @@ implemented.
 
 === Main Loop
 
-Use this structure for `main()`:
+Validate test selection before dependency checks, output cleanup, or service
+startup. An empty or fully disabled test plan returns zero without disturbing
+previous output or requiring installed dependencies. Check enabled function
+names before expensive setup. Use this structure for `main()`:
 
 [source,bash]
 ----
@@ -334,38 +430,45 @@ main() {
     local enabled=0
     local test_name
 
-    check_dependencies_installed
-    clean_output_dirs
-
     if (( ${#TESTS[@]} == 0 )); then
         echo "No regression tests defined"
         echo "Add test function names to TESTS inside ${0##*/}"
         return 0
     fi
 
-    mkdir -p "$OUTPUT_DIR"
-
     for test_name in "${TESTS[@]}"; do
         if [[ ${test_name::1} == '!' ]]; then
             continue
         fi
-
         ((enabled = enabled + 1))
         if ! declare -F "$test_name" >/dev/null; then
             error "unknown test listed in TESTS: $test_name"
             err=1
-            continue
         fi
-
-        run_test "$test_name" || err=1
     done
 
     if (( enabled == 0 )); then
         echo "No regression tests enabled"
         echo "Delete the ! prefix from TESTS entries inside ${0##*/} to enable them"
+        return 0
+    fi
+    if (( err != 0 )); then
+        return "$err"
     fi
 
-    return $err
+    require_dependencies_installed
+    clean_output_dirs
+    mkdir -p "$OUTPUT_DIR"
+    # Install cleanup traps and initialize any shared resources here.
+
+    for test_name in "${TESTS[@]}"; do
+        if [[ ${test_name::1} == '!' ]]; then
+            continue
+        fi
+        run_test "$test_name" || err=1
+    done
+
+    return "$err"
 }
 
 main "$@"
@@ -378,8 +481,22 @@ After changing the harness, fixtures, or golden output:
 - run `./run-tests.sh` from the tool directory or the equivalent path from the
   project root
 - run relevant unit tests if the program has them
+- check shell syntax and run ShellCheck on changed Bash scripts
+- verify that empty and fully disabled test plans skip setup and cleanup
+- when testing error paths with substituted shell functions, distinguish that
+  simulation from an actual service or program failure in the results
 - run `git diff --check` on changed scripts, fixtures and golden output
 - inspect `git status --short` to ensure generated output is not listed as
   untracked or modified
 
 If any check cannot be run, report exactly what was not run and why.
+
+== TODO
+
+This section is about the document (and not harness).
+
+- I will prefer renaming `cases` to `golden`. Evaluate `fixtures` too.
+- I don't like using the term "cases" in isolation. It should always be test
+  case or TC when brevity is required.
+- Insert a dash in test case specific directory: `tc-01` instead of `tc01`.
+  The former is more readable.

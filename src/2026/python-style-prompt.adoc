@@ -114,6 +114,23 @@ Prefer small, explicit functions with clear names over clever abstractions.
   may be reworded for clarity, but structured output should have a stable
   contract that downstream code can parse.
 
+== CLI Entrypoints
+
+- Use `argparse` for command-line parsing unless the project already has a
+  different established parser.
+- Keep parser construction in `build_argument_parser()` and parsing in
+  `parse_args(argv: list[str])` so online help and parser validation can be
+  tested without running application logic.
+- Expose `main(argv: list[str]) -> int` and call
+  `sys.exit(main(sys.argv[1:]))` under the `if __name__ == "__main__"`
+  guard. This keeps process exit behavior at the program boundary.
+- Let `argparse` own `-h`/`--help`, choices, required options, and parse
+  errors. Use `parser.error(...)` for cross-argument validation, such as an
+  option that is required only for one mode.
+- For an early executable stub, parse and validate the CLI first. Then print
+  an explicit not-implemented message to standard error and return a non-zero
+  exit code.
+
 == Logging and Errors
 
 - Use f-strings for normal string formatting, including most log messages. Use

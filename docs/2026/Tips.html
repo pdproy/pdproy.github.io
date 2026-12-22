@@ -904,6 +904,37 @@ timestamp in seconds since Epoch.</p>
 </div>
 </div>
 <div class="sect1">
+<h2 id="_writing_man_pages">Writing man pages</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Refer to the man page <code>man-pages</code> for conventions on writing man pages.
+Preview a man page in a file named <code>command.1</code> by running <code>man command.1</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_asciidoc_asciidoctor">AsciiDoc - Asciidoctor</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><a href="https://asciidoctor.org/">Asciidoctor</a> is a Ruby-based processor for AsciiDoc
+documents that can be used to generate output in different formats (e.g. HTML).</p>
+</div>
+<div class="sect2">
+<h3 id="_rocky_linux_8">Rocky Linux 8</h3>
+<div class="paragraph">
+<p>The following steps installed Asciidoctor 2.0.15 on Rocky Linux 8:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="rouge highlight"><code data-lang="console"><span class="gp">$</span><span class="w"> </span><span class="nb">sudo </span>dnf <span class="nb">install </span>epel-release
+<span class="gp">$</span><span class="w"> </span><span class="nb">sudo </span>dnf <span class="nb">install </span>rubygem-asciidoctor
+<span class="gp">$</span><span class="w"> </span>asciidoctor <span class="nt">--version</span></code></pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
 <h2 id="_asciidoc_pdf">AsciiDoc - PDF</h2>
 <div class="sectionbody">
 <div class="paragraph">
@@ -2355,7 +2386,7 @@ generateHosts=true</span></code></pre>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_rocky_linux_8">Rocky Linux 8</h3>
+<h3 id="_rocky_linux_8_2">Rocky Linux 8</h3>
 <div class="paragraph">
 <p>Stock Rocky Linux 8 packages Node.js 10.24.0 and npm 6.14.11. This was not
 sufficient for Codex 0.153.0.</p>
@@ -2402,6 +2433,28 @@ then the following command should return an exit status of zero:</p>
 </div>
 </div>
 <div class="sect1">
+<h2 id="_codex_hide_horizontal_input_borders">Codex - Hide Horizontal Input Borders</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Codex 0.177.4 displays horizontal borders around the input area, which I find
+distracting. Setting <code>TERM=screen</code> or <code>TERM=xterm</code> along with unsetting
+<code>WT_SESSION</code> (when using WSL) suppresses these borders. It is convenient to
+call Codex through a shell function:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="rouge highlight"><code data-lang="bash">codex<span class="o">()</span> <span class="o">{</span>
+  <span class="nb">env</span> <span class="nt">-u</span> WT_SESSION <span class="nv">TERM</span><span class="o">=</span>screen codex <span class="nt">--no-alt-screen</span> <span class="s2">"</span><span class="nv">$@</span><span class="s2">"</span>
+<span class="o">}</span></code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The <code>--no-alt-screen</code> switch preserves terminal scrollback and is unrelated to
+the borders.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
 <h2 id="_windows_disk_cleanup">Windows - Disk Cleanup</h2>
 <div class="sectionbody">
 <div class="paragraph">
@@ -2414,7 +2467,7 @@ reclaim at much as 10 GB from the C drive.</p>
 </div>
 <div id="footer">
 <div id="footer-text">
-Last updated 2026-10-11 17:54:25 +0530
+Last updated 2026-12-22 12:01:00 +0530
 </div>
 </div>
 </body>

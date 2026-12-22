@@ -181,6 +181,26 @@ We were not able to resolve by using the `S_TIME_FORMAT` environment variable.
 We resolved it by using the `-h` switch that made `pidstat` print the
 timestamp in seconds since Epoch.
 
+== Writing man pages
+
+Refer to the man page `man-pages` for conventions on writing man pages.
+Preview a man page in a file named `command.1` by running `man command.1`.
+
+== AsciiDoc - Asciidoctor
+
+https://asciidoctor.org/[Asciidoctor] is a Ruby-based processor for AsciiDoc
+documents that can be used to generate output in different formats (e.g. HTML).
+
+=== Rocky Linux 8
+
+The following steps installed Asciidoctor 2.0.15 on Rocky Linux 8:
+
+----
+$ sudo dnf install epel-release
+$ sudo dnf install rubygem-asciidoctor
+$ asciidoctor --version
+----
+
 == AsciiDoc - PDF
 
 Converting Asciidoc files info PDF makes it possible to share content with
@@ -1262,6 +1282,23 @@ then the following command should return an exit status of zero:
 ----
 $ bwrap --unshare-user --unshare-pid --ro-bind / / --proc /proc --dev /dev /usr/bin/true
 ----
+
+== Codex - Hide Horizontal Input Borders
+
+Codex 0.177.4 displays horizontal borders around the input area, which I find
+distracting. Setting `TERM=screen` or `TERM=xterm` along with unsetting
+`WT_SESSION` (when using WSL) suppresses these borders. It is convenient to
+call Codex through a shell function:
+
+[source,bash]
+----
+codex() {
+  env -u WT_SESSION TERM=screen codex --no-alt-screen "$@"
+}
+----
+
+The `--no-alt-screen` switch preserves terminal scrollback and is unrelated to
+the borders.
 
 == Windows - Disk Cleanup
 
